@@ -465,6 +465,7 @@ div.help-panel > .panel-body {
 
 {% set rules_json = shelf.rules|tojson if shelf and shelf.rules else 'null' %}
 {% set languages_json = languages|tojson if languages else '{}' %}
+{% set custom_columns_json = custom_columns|tojson if custom_columns else '[]' %}
 {% block js %}
 {{ super() }}
 <script src="{{ url_for('static', filename='js/moment.min.js') }}"></script>
@@ -518,6 +519,7 @@ $(function() {
     
     // Query Builder Configuration
     var languages = {{ languages_json|safe }};
+    var customColumns = {{ custom_columns_json|safe }};
     var fields = [
         {
             id: 'title', 
@@ -615,7 +617,7 @@ $(function() {
             values: {1: 'Yes', 0: 'No'},
             description: 'Whether book has Hardcover identifier'
         }
-    ];
+    ].concat(customColumns);
 
     var operators = [
         {type: 'equal', optgroup: 'basic'},
@@ -660,7 +662,11 @@ $(function() {
         // Check all filter dropdowns for date fields
         $('#builder .rule-filter-container select').each(function() {
             var filterId = $(this).val();
-            if (filterId === 'pubdate' || filterId === 'timestamp') {
+            if (filterId === 'pubdate' || filterId === 'timestamp' || (filterId && filterId.indexOf('custom_column_') === 0)) {
+                var filter = fields.find(function(field) { return field.id === filterId; });
+                if (filter && filter.type !== 'date') {
+                    return true;
+                }
                 hasDateField = true;
                 return false; // break out of each loop
             }
@@ -692,7 +698,8 @@ $(function() {
             var $rule = $input.closest('.rule-container');
             var filterId = $rule.find('.rule-filter-container select').val();
             
-            if (filterId === 'pubdate' || filterId === 'timestamp') {
+            var filter = fields.find(function(field) { return field.id === filterId; });
+            if (filterId === 'pubdate' || filterId === 'timestamp' || (filter && filter.type === 'date')) {
                 $input.off('blur.dateValidation').on('blur.dateValidation', function() {
                     var value = $(this).val();
                     if (value && !isValidDate(value)) {

@@ -1153,7 +1153,8 @@ def create_magic_shelf():
                                  title=_("Create Magic Shelf"), 
                                  page="magic_shelf_create",
                                  allowed_icons=ALLOWED_ICONS,
-                                 languages=language_map)
+                                 languages=language_map,
+                                 custom_columns=magic_shelf.get_custom_column_filters())
 
 
 @web.route("/magicshelf/<int:shelf_id>/edit", methods=["GET", "POST"])
@@ -1260,7 +1261,8 @@ def edit_magic_shelf(shelf_id):
                                  title=_("Edit Magic Shelf"), 
                                  page="magic_shelf_edit",
                                  allowed_icons=ALLOWED_ICONS,
-                                 languages=language_map)
+                                 languages=language_map,
+                                 custom_columns=magic_shelf.get_custom_column_filters())
 
 
 @web.route("/magicshelf/<int:shelf_id>/duplicate", methods=["POST"])

@@ -321,6 +321,105 @@ RELATIONSHIP_MAP = {
     'comments': 'comments',  # For description field - requires join to Comments table
 }
 
+
+CUSTOM_COLUMN_TYPE_MAP = {
+    'bool': 'integer',
+    'datetime': 'date',
+    'float': 'double',
+    'int': 'integer',
+    'text': 'string',
+    'enumeration': 'string',
+    'comments': 'string',
+}
+
+
+def _custom_column_id_from_field(field_name):
+    prefix = 'custom_column_'
+    if not field_name or not field_name.startswith(prefix):
+        return None
+    try:
+        return int(field_name[len(prefix):])
+    except (TypeError, ValueError):
+        return None
+
+
+def get_custom_column_filters():
+    """Return Calibre custom columns that Magic Shelves can filter against."""
+    from . import calibre_db
+
+    try:
+        custom_columns = calibre_db.session.query(db.CustomColumns) \
+            .filter(db.CustomColumns.mark_for_delete == 0) \
+            .filter(db.CustomColumns.datatype.in_(list(CUSTOM_COLUMN_TYPE_MAP.keys()))) \
+            .order_by(db.CustomColumns.name).all()
+    except Exception as e:
+        log.warning(f"Unable to load custom columns for magic shelves: {e}")
+        return []
+
+    filters = []
+    for column in custom_columns:
+        relationship_name = f'custom_column_{column.id}'
+        if column.id not in db.cc_classes or not hasattr(db.Books, relationship_name):
+            continue
+
+        field = {
+            'id': relationship_name,
+            'label': column.name or column.label or relationship_name,
+            'type': CUSTOM_COLUMN_TYPE_MAP[column.datatype],
+            'description': f"Custom column: #{column.label}" if column.label else 'Custom column'
+        }
+        if column.datatype == 'bool':
+            field.update({
+                'input': 'radio',
+                'values': {1: 'Yes', 0: 'No'}
+            })
+        elif column.datatype == 'datetime':
+            field.update({
+                'validation': {'format': 'YYYY-MM-DD'}
+            })
+        filters.append(field)
+
+    return filters
+
+
+def _build_custom_column_filter(field_name, operator_name, value):
+    column_id = _custom_column_id_from_field(field_name)
+    if column_id is None or column_id not in db.cc_classes:
+        return None
+
+    relationship_name = f'custom_column_{column_id}'
+    if not hasattr(db.Books, relationship_name):
+        return None
+
+    operator = OPERATOR_MAP.get(operator_name)
+    if not operator:
+        return None
+
+    column_class = db.cc_classes[column_id]
+    if operator_name in ['is_empty', 'is_null']:
+        return ~getattr(db.Books, relationship_name).any()
+    if operator_name in ['is_not_empty', 'is_not_null']:
+        return getattr(db.Books, relationship_name).any()
+
+    try:
+        from . import calibre_db
+        column_info = calibre_db.session.query(db.CustomColumns).get(column_id)
+        if column_info and column_info.datatype == 'bool' and value is not None:
+            value = bool(int(value))
+        elif column_info and column_info.datatype == 'int' and value not in [None, '']:
+            value = int(value)
+        elif column_info and column_info.datatype == 'float' and value not in [None, '']:
+            value = float(value)
+    except Exception as e:
+        log.debug(f"Could not normalize custom column {column_id} value '{value}': {e}")
+
+    filter_expr = operator(column_class.value, value)
+    if filter_expr is None:
+        return None
+
+    return getattr(db.Books, relationship_name).any(filter_expr)
+
+
 def build_filter_from_rule(rule, user_id=None):
     """Builds a SQLAlchemy filter condition from a single rule."""
     from . import config
@@ -331,6 +430,9 @@ def build_filter_from_rule(rule, user_id=None):
 
     if not all([field_name, operator_name]):
         return None
+
+    if _custom_column_id_from_field(field_name) is not None:
+        return _build_custom_column_filter(field_name, operator_name, value)
 
     field_info = FIELD_MAP.get(field_name)
     if not field_info:
